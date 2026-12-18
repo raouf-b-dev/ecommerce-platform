@@ -80,24 +80,27 @@ export function readNodeRuntimePin(pkg) {
 }
 
 /**
- * Check the Node pins agree: .nvmrc is a bare major N, engines.node is
- * ">=N.0.0", and devEngines.runtime.version equals engines.node.
+ * Check the Node pins agree: .nvmrc is a bare major R (the recommended major
+ * for CI and images), engines.node is the supported floor ">=N.0.0" with
+ * N <= R, and devEngines.runtime.version equals engines.node.
  * @param {string} nvmrc trimmed .nvmrc contents
  * @param {object} pkg parsed package.json
  * @returns {string | null} error, or null when in sync
  */
 export function checkNodePins(nvmrc, pkg) {
   if (!/^\d+$/.test(nvmrc)) return `.nvmrc must be a bare Node major, got "${nvmrc}"`;
+  const want = `(want ">=N.0.0" with N <= ${nvmrc})`;
   const engine = pkg.engines?.node;
-  if (typeof engine !== 'string') return `node: package.json engines.node is missing (want ">=${nvmrc}.0.0")`;
+  if (typeof engine !== 'string') return `node: package.json engines.node is missing ${want}`;
   const match = engine.match(/^>=(\d+)\.0\.0$/);
-  if (!match || match[1] !== nvmrc) {
-    return `node: .nvmrc=${nvmrc} package.json engines.node="${engine}" (want ">=${nvmrc}.0.0")`;
+  if (!match) return `node: package.json engines.node="${engine}" ${want}`;
+  if (Number(match[1]) > Number(nvmrc)) {
+    return `node: package.json engines.node="${engine}" is above .nvmrc=${nvmrc} (the floor must not exceed the recommended major)`;
   }
   const runtime = readNodeRuntimePin(pkg);
   if (runtime.error) return runtime.error;
   if (runtime.version !== engine) {
-    return `node: devEngines.runtime.version="${runtime.version}" engines.node="${engine}" (want equal, ">=${nvmrc}.0.0")`;
+    return `node: devEngines.runtime.version="${runtime.version}" engines.node="${engine}" (want equal)`;
   }
   return null;
 }
