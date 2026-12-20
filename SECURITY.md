@@ -29,6 +29,10 @@ For that path:
 - Only the API (and intentional API docs such as Swagger when enabled) should be reachable through the tunnel. Postgres and Redis stay on the Compose network and must not be published on `0.0.0.0`.
 - The **hosted** admin account (`DEMO_VIEWER_*`, `ADMIN_READONLY`; not published yet, the hosted demo is coming soon) is a public credential for click-through demos. Set `DEMO_READ_ONLY=true` so the viewer is the only seeded account (no writable operators, no demo customer); the viewer role has `view_*` only (no `manage_*`), cannot change its password or log out every session, and sees customer contact data masked. Storefront visitors register their own accounts. `DEMO_SUPERADMIN_*`, `DEMO_ADMIN_*` and `DEMO_CUSTOMER_*` are for local seeding only. Optional private Super Admin via API `ADMIN_EMAIL` / `ADMIN_PASSWORD` stays off the README. The API does not log customer personal data, credentials, or tokens; do not add host-level request-body logging. A scheduled reset restores the viewer account and catalog baselines; it is not a substitute for production hardening.
 
+## Code scanning
+
+CodeQL scans the Node gate scripts and the workflows on pushes and PRs into `master` and `develop`, and weekly ([`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)). Findings show under Security > Code scanning; no required check depends on it. The Compose files and images are not code CodeQL reads; the app repos scan their own sources.
+
 ## Reporting a Vulnerability
 
 **Please do NOT open a public GitHub issue for security vulnerabilities.**
