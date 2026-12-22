@@ -52,7 +52,7 @@ The API repo generates many env files and secrets (`env:init` with RSA keys). Th
 
 ### Required CI check
 
-The branch ruleset requires only `CI Status Check`. Every job (Static Checks, Dependency Review, Smoke Test, Observability Smoke) must feed that aggregator via `needs`. Rename or split those jobs freely; keep the aggregator name stable unless you update the ruleset in the same change. Static Checks runs lint, pin sync, compose checks and the script tests in one job; Smoke Test starts only after it passes. Docs-only pull requests run only the ASCII prose lint, and pushes do not repeat the pull request run.
+The branch ruleset requires only `CI Status Check`. Every job (Static Checks, Dependency Review, Smoke Test, Observability Smoke) must feed that aggregator via `needs`. Rename or split those jobs freely; keep the aggregator name stable unless you update the ruleset in the same change. Static Checks runs lint, pin sync, compose checks and the script tests in one job; Smoke Test starts only after it passes. Docs-only pull requests run only the ASCII prose lint and the pin check, and pushes do not repeat the pull request run.
 
 ## Out of scope (on purpose)
 

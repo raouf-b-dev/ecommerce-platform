@@ -3,9 +3,9 @@ name: CI
 # Cost-bounded CI. One Static Checks job runs lint, pin sync, compose checks and
 # the script tests in order, so setup runs once and an early failure skips the
 # rest and the Docker smoke runs. Docs-only PRs only run the ASCII prose lint
-# inside Static Checks (no install), so CI Status Check still reports and the
-# ruleset never waits. Pushes do not repeat the PR run; workflow_dispatch runs
-# the suite on demand.
+# and the pin check inside Static Checks (no install), so CI Status Check still
+# reports and the ruleset never waits. Pushes do not repeat the PR run;
+# workflow_dispatch runs the suite on demand.
 
 on:
   pull_request:
@@ -63,6 +63,12 @@ jobs:
       - name: ASCII prose lint (docs only)
         if: steps.changes.outputs.code == 'false'
         run: node scripts/gates/lint-ascii-prose.cjs
+
+      # The pins also live in README.md, CHANGELOG.md and CONTRIBUTING.md, so a
+      # docs-only PR can break them. The check has no dependencies either.
+      - name: Pin sync (docs only)
+        if: steps.changes.outputs.code == 'false'
+        run: node scripts/gates/check-pins.mjs
 
       - name: Setup platform
         if: steps.changes.outputs.code == 'true'

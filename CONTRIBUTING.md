@@ -34,15 +34,12 @@ Compose lifecycle shortcuts (same idea as the API `d:*` scripts): `d:up`, `d:dow
 
 Then open the storefront and the admin dashboard (`npm run d:urls` / `d:open`, or URLs in the README) and confirm they show data from the API.
 
-CI on every PR runs parallel jobs under one required check (`CI Status Check`):
+CI on every PR runs these jobs under one required check (`CI Status Check`). Docs-only PRs (`docs/**`, root `*.md`, `.agents/**`) run only the ASCII prose lint and `check:pins`:
 
-- **Lint** - ASCII, yamllint, actionlint
-- **Pin Sync** - `check:pins`
-- **Compose Checks** - compose guardrails and `docker compose config`
-- **Script Tests** - `test:scripts`
-- **Smoke Test** - `docker compose up -d --wait`, HTTP probes, one-shot exit codes
-- **Detect Changes** - PR only; decides whether Observability Smoke runs (a `git diff` error fails it)
-- **Observability Smoke** - `--profile observability` stack with Grafana and Prometheus probes; on PRs that change `compose.yaml`, `config/observability/`, `.github/workflows/ci.yml` or `.github/actions/setup-platform/`, and on `workflow_dispatch`
+- **Static Checks** - ASCII, yamllint, actionlint, `check:pins`, compose guardrails, `docker compose config` and `test:scripts`, in that order
+- **Dependency Review** - PR only; fails on vulnerable dependencies the PR adds or changes
+- **Smoke Test** - starts after Static Checks pass; `docker compose up -d --wait`, HTTP probes, one-shot exit codes; can be turned off on `workflow_dispatch`
+- **Observability Smoke** - starts after Static Checks pass; `--profile observability` stack with Grafana and Prometheus probes; on PRs that change `compose.yaml`, `config/observability/`, `.github/workflows/ci.yml` or `.github/actions/setup-platform/`, and on `workflow_dispatch` when selected
 - **CI Status Check** - aggregator (the only ruleset-required context)
 
 ### Version bumps
