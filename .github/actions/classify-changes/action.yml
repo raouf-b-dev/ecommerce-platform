@@ -1,0 +1,43 @@
+name: Classify changes
+description: >
+  Sets code=false only when every file a pull request changes is docs/**, a
+  root *.md or .agents/**. Sets observability=true when a pull request changes
+  compose.yaml, config/observability/, .github/workflows/ci.yml or
+  .github/actions/setup-platform/ (Dependabot bumps of postgres, prometheus or
+  grafana included). Any non-PR event, a non-merge HEAD or any git error gives
+  code=true and observability=true, so nothing is skipped by mistake. Needs a
+  checkout with fetch-depth 2 (the PR merge commit and its parents).
+
+outputs:
+  code:
+    description: "'true' when the change needs the full suite, 'false' for docs-only PRs"
+    value: ${{ steps.classify.outputs.code }}
+  observability:
+    description: "'true' when the change touches the observability stack inputs"
+    value: ${{ steps.classify.outputs.observability }}
+
+runs:
+  using: composite
+  steps:
+    - name: Classify changed files
+      id: classify
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+      run: |
+        set -uo pipefail
+        code=true
+        observability=true
+        if [ "$EVENT_NAME" = "pull_request" ] && git rev-parse --verify --quiet HEAD^2 >/dev/null; then
+          if files="$(git diff --name-only HEAD^1 HEAD)" && [ -n "$files" ]; then
+            if ! printf '%s\n' "$files" | grep -qvE '^(docs/|\.agents/|[^/]+\.md$)'; then
+              code=false
+            fi
+            if ! printf '%s\n' "$files" | grep -qE '^(compose\.yaml$|config/observability/|\.github/workflows/ci\.yml$|\.github/actions/setup-platform/)'; then
+              observability=false
+            fi
+          fi
+        fi
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        echo "observability=$observability" >> "$GITHUB_OUTPUT"
+        echo "code changes: $code, observability inputs: $observability"

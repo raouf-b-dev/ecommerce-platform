@@ -1,3 +1,9 @@
 # Known repository Variables referenced by workflows (see demo-reset.yml).
 config-variables:
   - DEMO_API_BASE_URL
+
+# GitHub-hosted runner labels newer than the pinned actionlint release.
+# Remove an entry once actionlint lists that label itself.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
