@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Keep versions.json, .env.example, README matrix, and CHANGELOG pins in sync,
- * package.json engines.node and devEngines.runtime in step with the .nvmrc Node major, and any npm
+ * package.json engines.node and devEngines.runtime equal (the Node floor) and at or below the .nvmrc
+ * major (the recommended Node for CI and images), and any npm
  * version hard-coded in workflows or docs in step with devEngines.packageManager.
  *
  * Source of truth: versions.json
@@ -163,7 +164,7 @@ for (const app of APPS) {
 
 if (errors.length > 0) {
   process.stderr.write(
-    `check-pins: mismatch\n${errors.join('\n')}\nfix: edit versions.json then npm run sync-pins (Node: align .nvmrc, engines.node and devEngines.runtime; npm: devEngines.packageManager.version is the only npm pin)\n`,
+    `check-pins: mismatch\n${errors.join('\n')}\nfix: edit versions.json then npm run sync-pins (Node: engines.node and devEngines.runtime are the floor, equal and at or below the .nvmrc major; npm: devEngines.packageManager.version is the only npm pin)\n`,
   );
   process.exit(1);
 }

@@ -44,12 +44,13 @@ test('readNodeRuntimePin reads devEngines.runtime', () => {
   assert.match(readNodeRuntimePin({ devEngines: { runtime: { ...rt, onFail: 'warn' } } }).error, /onFail/);
 });
 
-test('checkNodePins accepts .nvmrc, engines.node and devEngines.runtime in step', () => {
-  const pkg = {
-    engines: { node: '>=26.0.0' },
-    devEngines: { runtime: { name: 'node', version: '>=26.0.0', onFail: 'error' } },
-  };
-  assert.equal(checkNodePins('26', pkg), null);
+test('checkNodePins accepts a floor at or below the .nvmrc major', () => {
+  const pkg = (floor) => ({
+    engines: { node: floor },
+    devEngines: { runtime: { name: 'node', version: floor, onFail: 'error' } },
+  });
+  assert.equal(checkNodePins('26', pkg('>=26.0.0')), null);
+  assert.equal(checkNodePins('26', pkg('>=24.0.0')), null);
 });
 
 test('checkNodePins reports .nvmrc, engines.node and devEngines.runtime mismatches', () => {
@@ -57,16 +58,20 @@ test('checkNodePins reports .nvmrc, engines.node and devEngines.runtime mismatch
   const pkg = (node, version) => ({ engines: { node }, devEngines: { runtime: { ...runtime, version } } });
   assert.equal(checkNodePins('v26', pkg('>=26.0.0', '>=26.0.0')), '.nvmrc must be a bare Node major, got "v26"');
   assert.equal(
-    checkNodePins('26', pkg('>=24.0.0', '>=26.0.0')),
-    'node: .nvmrc=26 package.json engines.node=">=24.0.0" (want ">=26.0.0")',
+    checkNodePins('26', pkg('>=27.0.0', '>=27.0.0')),
+    'node: package.json engines.node=">=27.0.0" is above .nvmrc=26 (the floor must not exceed the recommended major)',
+  );
+  assert.equal(
+    checkNodePins('26', pkg('^24', '^24')),
+    'node: package.json engines.node="^24" (want ">=N.0.0" with N <= 26)',
   );
   assert.equal(
     checkNodePins('26', { devEngines: { runtime } }),
-    'node: package.json engines.node is missing (want ">=26.0.0")',
+    'node: package.json engines.node is missing (want ">=N.0.0" with N <= 26)',
   );
   assert.equal(
     checkNodePins('26', pkg('>=26.0.0', '>=24.0.0')),
-    'node: devEngines.runtime.version=">=24.0.0" engines.node=">=26.0.0" (want equal, ">=26.0.0")',
+    'node: devEngines.runtime.version=">=24.0.0" engines.node=">=26.0.0" (want equal)',
   );
   assert.match(checkNodePins('26', { engines: { node: '>=26.0.0' } }), /devEngines\.runtime must be/);
 });
