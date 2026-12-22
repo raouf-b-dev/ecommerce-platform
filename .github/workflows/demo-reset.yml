@@ -29,7 +29,8 @@ jobs:
     # real https origin so disabled/empty repos use no runner; the script skips
     # if the token is missing or still a placeholder.
     if: ${{ startsWith(vars.DEMO_API_BASE_URL, 'https://') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

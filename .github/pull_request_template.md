@@ -15,7 +15,7 @@ Closes #
 
 **CI (required)**
 
-- [ ] CI Status Check (covers Lint, Pin Sync, Compose Checks, Script Tests, Smoke Test)
+- [ ] CI Status Check (covers Static Checks, Dependency Review, Smoke Test, and Observability Smoke when triggered)
 
 **Versions**
 

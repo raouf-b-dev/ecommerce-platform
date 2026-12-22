@@ -1,11 +1,26 @@
 name: CI
 
+# Cost-bounded CI. One Static Checks job runs lint, pin sync, compose checks and
+# the script tests in order, so setup runs once and an early failure skips the
+# rest and the Docker smoke runs. Docs-only PRs only run the ASCII prose lint
+# and the pin check inside Static Checks (no install), so CI Status Check still
+# reports and the ruleset never waits. Pushes do not repeat the PR run;
+# workflow_dispatch runs the suite on demand.
+
 on:
   pull_request:
-    branches: [master, main, develop]
-  push:
-    branches: [master, develop]
+    branches: [master, main, develop, 'epic/**']
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      run_smoke:
+        description: 'Smoke Test'
+        type: boolean
+        default: true
+      run_observability_smoke:
+        description: 'Observability Smoke'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,130 +31,108 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Pull requests that touch compose.yaml, config/observability/, this
-  # workflow or .github/actions/setup-platform/ (including Dependabot bumps
-  # of postgres, prometheus or grafana) also run the observability smoke;
-  # other pull requests skip it.
-  changes:
-    name: Detect Changes
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+  static:
+    name: Static Checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     outputs:
-      observability: ${{ steps.filter.outputs.observability }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Filter changed paths
-        id: filter
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # The diff runs on its own line so a git error fails this job (and so
-        # CI Status Check) instead of silently skipping the smoke.
-        run: |
-          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
-          if printf '%s\n' "$changed" | grep -Eq '^(compose\.yaml|config/observability/|\.github/workflows/ci\.yml|\.github/actions/setup-platform/)'; then
-            echo "observability=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "observability=false" >> "$GITHUB_OUTPUT"
-          fi
-
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
+      code: ${{ steps.changes.outputs.code }}
+      observability: ${{ steps.changes.outputs.observability }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The PR merge commit plus its parents, to list the files it changes.
+          fetch-depth: 2
+
+      # code=false only for docs-only PRs (see the action for the rule).
+      - name: Classify changes
+        id: changes
+        uses: ./.github/actions/classify-changes
+
+      # Docs-only PRs: the ASCII prose lint has no dependencies, so no install.
+      - name: Setup Node (docs only)
+        if: steps.changes.outputs.code == 'false'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: ASCII prose lint (docs only)
+        if: steps.changes.outputs.code == 'false'
+        run: node scripts/gates/lint-ascii-prose.cjs
+
+      # The pins also live in README.md, CHANGELOG.md and CONTRIBUTING.md, so a
+      # docs-only PR can break them. The check has no dependencies either.
+      - name: Pin sync (docs only)
+        if: steps.changes.outputs.code == 'false'
+        run: node scripts/gates/check-pins.mjs
 
       - name: Setup platform
+        if: steps.changes.outputs.code == 'true'
         uses: ./.github/actions/setup-platform
 
       - name: Install yamllint
+        if: steps.changes.outputs.code == 'true'
         run: pip install --user yamllint==1.37.1
 
       - name: Install actionlint
+        if: steps.changes.outputs.code == 'true'
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash)
           sudo mv actionlint /usr/local/bin/actionlint
 
+      # Each step below runs only when every earlier step passed.
       - name: ASCII prose lint
+        if: steps.changes.outputs.code == 'true'
         run: npm run lint:ascii
 
       - name: Yamllint
+        if: steps.changes.outputs.code == 'true'
         run: yamllint -c .yamllint.yaml compose.yaml .github config overrides
 
       - name: Actionlint
+        if: steps.changes.outputs.code == 'true'
         run: actionlint
 
-  pins:
-    name: Pin Sync
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup platform
-        uses: ./.github/actions/setup-platform
-
       - name: Pin sync
+        if: steps.changes.outputs.code == 'true'
         run: npm run check:pins
 
-  compose:
-    name: Compose Checks
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup platform
-        uses: ./.github/actions/setup-platform
-
       - name: Compose guardrails
+        if: steps.changes.outputs.code == 'true'
         run: npm run check:compose
 
       - name: Resolved compose guardrails
+        if: steps.changes.outputs.code == 'true'
         run: npm run check:resolved
 
       - name: Compose config
+        if: steps.changes.outputs.code == 'true'
         run: docker compose config --quiet
 
       - name: Compose config (observability profile)
+        if: steps.changes.outputs.code == 'true'
         run: docker compose --profile observability config --quiet
 
       - name: Compose config (hosted API overlay)
+        if: steps.changes.outputs.code == 'true'
         run: docker compose -f compose.yaml -f overrides/compose.hosted-api.yaml config --quiet
 
-  script-tests:
-    name: Script Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup platform
-        uses: ./.github/actions/setup-platform
-
       - name: Script unit tests
+        if: steps.changes.outputs.code == 'true'
         run: npm run test:scripts
 
-  # Same idea as ecommerce-store-api: surface vulnerable dependency changes on PRs
-  # before merge. Complements Dependabot; skipped on push/dispatch.
+  # Same idea as ecommerce-store-api: surface vulnerable dependency changes on
+  # PRs before merge. Complements Dependabot; skipped on dispatch and docs-only PRs.
   dependency-review:
     name: Dependency Review
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    needs: [static]
+    if: github.event_name == 'pull_request' && needs.static.outputs.code == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,10 +142,17 @@ jobs:
       - name: Dependency Review
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
+  # Starts only after Static Checks pass, so a lint or compose error costs no
+  # Docker startup.
   smoke:
     name: Smoke Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
+    needs: [static]
+    if: >
+      needs.static.outputs.code == 'true' &&
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'workflow_dispatch' && inputs.run_smoke))
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,73 +179,19 @@ jobs:
         if: always()
         run: docker compose --profile '*' down -v --remove-orphans
 
-  ci:
-    name: CI Status Check
-    runs-on: ubuntu-latest
-    needs: [changes, lint, pins, compose, script-tests, dependency-review, smoke, observability-smoke]
-    if: always()
-    steps:
-      - name: Check all jobs status
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          LINT_STATUS: ${{ needs.lint.result }}
-          PINS_STATUS: ${{ needs.pins.result }}
-          COMPOSE_STATUS: ${{ needs.compose.result }}
-          SCRIPT_TESTS_STATUS: ${{ needs.script-tests.result }}
-          CHANGES_STATUS: ${{ needs.changes.result }}
-          OBSERVABILITY_CHANGED: ${{ needs.changes.outputs.observability }}
-          DEPENDENCY_REVIEW_STATUS: ${{ needs.dependency-review.result }}
-          SMOKE_STATUS: ${{ needs.smoke.result }}
-          OBSERVABILITY_SMOKE_STATUS: ${{ needs.observability-smoke.result }}
-        run: |
-          echo "event: $EVENT_NAME"
-          failed=false
-          check() {
-            local name="$1" status="$2" require_success="$3"
-            echo "$name: $status"
-            if [ "$status" = "failure" ] || [ "$status" = "cancelled" ]; then
-              echo "::error::$name $status"
-              failed=true
-            elif [ "$require_success" = true ] && [ "$status" != "success" ]; then
-              echo "::error::$name was $status but must succeed on this run"
-              failed=true
-            fi
-          }
-          # dependency-review only runs on pull_request; skipped elsewhere is OK.
-          # changes runs on every pull_request; skipped elsewhere is OK.
-          dep_required=false
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            dep_required=true
-          fi
-          # observability-smoke runs on workflow_dispatch and on pull requests
-          # that touch compose.yaml or config/observability/; skipped otherwise.
-          obs_required=false
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$OBSERVABILITY_CHANGED" = "true" ]; then
-            obs_required=true
-          fi
-          check changes "$CHANGES_STATUS" "$dep_required"
-          check lint "$LINT_STATUS" true
-          check pins "$PINS_STATUS" true
-          check compose "$COMPOSE_STATUS" true
-          check script-tests "$SCRIPT_TESTS_STATUS" true
-          check dependency-review "$DEPENDENCY_REVIEW_STATUS" "$dep_required"
-          check smoke "$SMOKE_STATUS" true
-          check observability-smoke "$OBSERVABILITY_SMOKE_STATUS" "$obs_required"
-          if [ "$failed" = true ]; then
-            echo "One or more required jobs did not pass."
-            exit 1
-          fi
-          echo "All checks passed successfully!"
-
+  # Pull requests that touch compose.yaml, config/observability/, this workflow
+  # or .github/actions/setup-platform/ (including Dependabot bumps of postgres,
+  # prometheus or grafana) also run the observability smoke; other pull
+  # requests skip it. On demand with run_observability_smoke.
   observability-smoke:
     name: Observability Smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
-    needs: [changes]
-    # always() so the skipped changes job (push, dispatch) does not skip this one.
-    if: >-
-      ${{ always() && (github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.observability == 'true') }}
+    needs: [static]
+    if: >
+      needs.static.outputs.code == 'true' &&
+      ((github.event_name == 'pull_request' && needs.static.outputs.observability == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.run_observability_smoke))
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,3 +219,64 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose --profile '*' down -v --remove-orphans
+
+  ci:
+    name: CI Status Check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    needs: [static, dependency-review, smoke, observability-smoke]
+    # always() so a failed or skipped need still reports; drafts skip it, and
+    # ready_for_review starts a fresh run.
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    steps:
+      - name: Check all jobs status
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CODE: ${{ needs.static.outputs.code }}
+          OBSERVABILITY_CHANGED: ${{ needs.static.outputs.observability }}
+          RUN_SMOKE: ${{ inputs.run_smoke }}
+          RUN_OBSERVABILITY_SMOKE: ${{ inputs.run_observability_smoke }}
+          STATIC_STATUS: ${{ needs.static.result }}
+          DEPENDENCY_REVIEW_STATUS: ${{ needs.dependency-review.result }}
+          SMOKE_STATUS: ${{ needs.smoke.result }}
+          OBSERVABILITY_SMOKE_STATUS: ${{ needs.observability-smoke.result }}
+        run: |
+          echo "event: $EVENT_NAME, code: $CODE"
+          failed=false
+          check() {
+            local name="$1" status="$2" require_success="$3"
+            echo "$name: $status"
+            if [ "$status" = "failure" ] || [ "$status" = "cancelled" ]; then
+              echo "::error::$name $status"
+              failed=true
+            elif [ "$require_success" = true ] && [ "$status" != "success" ]; then
+              echo "::error::$name was $status but must succeed on this run"
+              failed=true
+            fi
+          }
+          # Code PRs must pass Dependency Review and the smoke; docs-only PRs
+          # skip both. Dispatch runs must pass the suites they selected.
+          code_pr=false
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$CODE" = "true" ]; then
+            code_pr=true
+          fi
+          smoke_required=$code_pr
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$RUN_SMOKE" = "true" ]; then
+            smoke_required=true
+          fi
+          obs_required=false
+          if [ "$code_pr" = true ] && [ "$OBSERVABILITY_CHANGED" = "true" ]; then
+            obs_required=true
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$RUN_OBSERVABILITY_SMOKE" = "true" ]; then
+            obs_required=true
+          fi
+          check static "$STATIC_STATUS" true
+          check dependency-review "$DEPENDENCY_REVIEW_STATUS" "$code_pr"
+          check smoke "$SMOKE_STATUS" "$smoke_required"
+          check observability-smoke "$OBSERVABILITY_SMOKE_STATUS" "$obs_required"
+          if [ "$failed" = true ]; then
+            echo "One or more required jobs did not pass."
+            exit 1
+          fi
+          echo "All checks passed successfully!"

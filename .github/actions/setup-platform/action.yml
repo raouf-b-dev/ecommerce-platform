@@ -19,9 +19,19 @@ runs:
         npm install --global "npm@${version}"
         npm --version
 
+    # setup-node caching stays off (see above), so restore ~/.npm here.
+    - name: Restore npm cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: |
+          npm-${{ runner.os }}-
+
+    # Dependency Review gates PRs; --prefer-offline uses the restored cache first.
     - name: Install npm dependencies
       shell: bash
-      run: npm ci
+      run: npm ci --no-audit --no-fund --prefer-offline
 
     - name: Create .env from example
       shell: bash
