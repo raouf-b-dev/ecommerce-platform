@@ -18,11 +18,11 @@ test('writeVersions round-trips', () => {
 });
 
 test('readNpmPin reads devEngines.packageManager', () => {
-  const pm = { name: 'npm', version: '12.2.1', onFail: 'error' };
+  const pm = { name: 'npm', version: '12.2.1', onFail: 'ignore' };
   assert.deepEqual(readNpmPin({ devEngines: { packageManager: pm } }), { version: '12.2.1' });
   assert.match(readNpmPin({}).error, /devEngines\.packageManager/);
   assert.match(readNpmPin({ devEngines: { packageManager: { ...pm, version: '^12' } } }).error, /x\.y\.z/);
-  assert.match(readNpmPin({ devEngines: { packageManager: { ...pm, onFail: 'warn' } } }).error, /onFail/);
+  assert.match(readNpmPin({ devEngines: { packageManager: { ...pm, onFail: 'error' } } }).error, /onFail/);
 });
 
 test('findNpmPinDrift flags hard-coded npm versions that differ from the pin', () => {

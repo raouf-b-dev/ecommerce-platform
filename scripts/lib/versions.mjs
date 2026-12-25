@@ -50,6 +50,7 @@ export function envKey(app) {
 
 /**
  * Read the pinned npm version from package.json devEngines.packageManager.
+ * CI installs it. Another local npm must keep working, so onFail is "ignore".
  * Returns { version } or { error }.
  */
 export function readNpmPin(pkg) {
@@ -57,8 +58,8 @@ export function readNpmPin(pkg) {
   if (!pm || pm.name !== 'npm' || !SEMVER.test(String(pm.version || ''))) {
     return { error: 'npm: package.json devEngines.packageManager must be { name: "npm", version: "x.y.z" }' };
   }
-  if (pm.onFail !== 'error') {
-    return { error: `npm: devEngines.packageManager.onFail="${pm.onFail}" (want "error")` };
+  if (pm.onFail !== 'ignore') {
+    return { error: `npm: devEngines.packageManager.onFail="${pm.onFail}" (want "ignore")` };
   }
   return { version: pm.version };
 }

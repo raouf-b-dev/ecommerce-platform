@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - CodeQL code scanning for the Node gate scripts and the workflows, on pushes and PRs into `master` and `develop` and weekly. Findings show under Security > Code scanning; no required check depends on it.
 
+### Changed
+
+- npm 11 works for local development. `devEngines.packageManager` still names the npm that CI installs (12.2.1), but it no longer rejects another npm, and `engines.npm` is `>=11.0.0`. Node.js 24 stays the floor.
+
 ## [0.4.0] - 2026-11-03
 
 App pin refresh and observability image updates. Pins ecommerce-store-api 0.14.0, ecommerce-admin-dashboard 0.9.0 and ecommerce-store-web 0.8.0.
